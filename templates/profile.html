@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}โปรไฟล์ผู้ใช้ · COTTO Energy{% endblock %}
+{% block content %}
+
+<style>
+  /* ===== เว้นขอบซ้าย-ขวาเล็กน้อย (ไม่บีบความกว้าง) ===== */
+  .page-shell{
+    width: 100%;
+    padding: 0 24px 24px; /* ปรับเป็น 16/28 ได้ตามชอบ */
+  }
+
+  .profile-grid { display:grid; grid-template-columns: 1fr 320px; gap: 16px; }
+  @media (max-width: 992px){ .profile-grid{ grid-template-columns: 1fr; } }
+
+  .section-title { font-weight:700; }
+  .help { color:#6c757d; font-size:.875rem; }
+  .sticky-side { position: sticky; top: 88px; }
+  .readonly-note { font-size:.9rem; color:#6c757d; }
+
+  /* การ์ดให้มีเงาอ่อน ๆ และขอบมนสม่ำเสมอ */
+  .card.shadow-soft{
+    border:1px solid #e5e7eb; border-radius:14px; box-shadow:0 6px 18px rgba(0,0,0,.04);
+  }
+</style>
+
+{% set is_admin = (role == 'admin') %}
+
+<div class="page-shell"><!-- กันหน้าไม่ชิดขอบจอ -->
+  <h4 class="mb-3">โปรไฟล์ของฉัน</h4>
+
+  <div class="profile-grid">
+    <!-- LEFT: FORM -->
+    <div class="card shadow-soft">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <div class="section-title">ข้อมูลส่วนตัว</div>
+          {% if not is_admin %}
+            <span class="readonly-note">ผู้ใช้ทั่วไปสามารถเปลี่ยนได้เฉพาะรหัสผ่าน</span>
+          {% else %}
+            <span class="help">อัปเดตข้อมูลของคุณเพื่อให้ผู้ดูแลติดต่อได้สะดวก</span>
+          {% endif %}
+        </div>
+
+        <form method="post">
+          <div class="row g-3">
+            <div class="col-12 col-md-6">
+              <label class="form-label">Plant</label>
+              <input type="text" name="plant" class="form-control" value="{{ profile.plant or '' }}"
+                     placeholder="เช่น COTTO-01" {{ '' if is_admin else 'disabled' }}>
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label">Email</label>
+              <input type="email" name="email" class="form-control" value="{{ profile.email or '' }}"
+                     placeholder="name@example.com" {{ '' if is_admin else 'disabled' }}>
+            </div>
+
+            <div class="col-12 col-md-6">
+              <label class="form-label">Firstname</label>
+              <input type="text" name="firstname" class="form-control" value="{{ profile.firstname or '' }}"
+                     placeholder="ชื่อ" {{ '' if is_admin else 'disabled' }}>
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label">Lastname</label>
+              <input type="text" name="lastname" class="form-control" value="{{ profile.lastname or '' }}"
+                     placeholder="นามสกุล" {{ '' if is_admin else 'disabled' }}>
+            </div>
+
+            <div class="col-12 col-md-6">
+              <label class="form-label">Position</label>
+              <input type="text" name="position" class="form-control" value="{{ profile.position or '' }}"
+                     placeholder="ตำแหน่งงาน" {{ '' if is_admin else 'disabled' }}>
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label">Section</label>
+              <input type="text" name="section" class="form-control" value="{{ profile.section or '' }}"
+                     placeholder="แผนก" {{ '' if is_admin else 'disabled' }}>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">ตั้งรหัสผ่านใหม่ (ถ้าต้องการ)</label>
+              <input type="password" name="new_password" class="form-control" placeholder="ปล่อยว่างถ้าไม่เปลี่ยน">
+              <div class="help mt-1">อย่างน้อย 8 ตัวอักษร แนะนำให้มีทั้งตัวเลขและอักขระพิเศษ</div>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-end mt-3">
+            <button class="btn btn-primary" type="submit">
+              {% if is_admin %}บันทึกโปรไฟล์{% else %}บันทึกรหัสผ่าน{% endif %}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- RIGHT: SYSTEM INFO -->
+    <div class="card shadow-soft sticky-side">
+      <div class="card-body">
+        <div class="section-title mb-3">ข้อมูลระบบ</div>
+
+        <div class="mb-2"><span class="text-muted">User ID:</span> {{ profile.id }}</div>
+        <div class="mb-2"><span class="text-muted">Username:</span> {{ profile.username }}</div>
+        <div class="mb-2"><span class="text-muted">Role:</span> {{ profile.role }}</div>
+        <div class="mb-2"><span class="text-muted">สร้างเมื่อ:</span>
+          <span class="text-body">{{ profile.created_at }}</span>
+        </div>
+
+        {% if not is_admin %}
+        <hr>
+        <div class="help">
+          ผู้ใช้ทั่วไปไม่สามารถแก้ไขข้อมูลส่วนตัวอื่น ๆ ได้ หากต้องการเปลี่ยน โปรดติดต่อผู้ดูแลระบบ
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div><!-- /page-shell -->
+
+{% endblock %}
+

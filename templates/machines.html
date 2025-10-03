@@ -1,0 +1,504 @@
+{% extends "base.html" %}
+{% block title %}Machines Overview{% endblock %}
+{% block content %}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
+
+<style>
+  .page-shell{ width:100%; margin:0 auto; padding:8px 20px 24px; }
+  .filter-bar{
+    background:#fff; border:1px solid #e5e7eb; border-radius:14px;
+    padding:10px 12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+    box-shadow:0 6px 18px rgba(0,0,0,.04); margin:10px 0 12px;
+  }
+  .filter-bar .group{ display:flex; gap:8px; align-items:center; }
+  .filter-bar label{ color:#374151; font-size:.92rem; }
+  .filter-bar input[type="date"], .filter-bar select{
+    appearance:auto; color:#111827; background:#fff;
+    border:1px solid #d1d5db; border-radius:10px; padding:8px 10px; outline:none;
+  }
+  .btn-primary{ background:#2563eb; border:0; color:#fff; font-weight:700; padding:8px 14px; border-radius:10px; }
+  .btn-ghost{ background:#fff; border:1px solid #d1d5db; color:#111827; padding:8px 14px; border-radius:10px; }
+  .tabs{ display:flex; gap:8px; }
+  .tab-btn{ border:1px solid #e5e7eb; background:#fff; color:#111827;
+    padding:6px 12px; border-radius:999px; font-weight:700; cursor:pointer; }
+  .tab-btn.active{ background:#eaf1ff; color:#2563eb; border-color:rgba(37,99,235,.35); }
+
+  .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; }
+
+  /* Machines cards */
+  .mc-card{
+    background:#ffffff; border:1px solid #e5e7eb; border-radius:16px;
+    padding:16px 16px 14px; color:#111827; transition:transform .15s, box-shadow .15s, border-color .15s;
+    box-shadow:0 6px 18px rgba(0,0,0,.04);
+  }
+  .mc-card:hover{ transform:translateY(-2px); box-shadow:0 12px 24px rgba(0,0,0,.08); }
+  .mc-top{ display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .mc-title{ font-weight:800; letter-spacing:.2px; font-size:1.05rem; }
+  .badge{ font-size:.78rem; font-weight:700; padding:4px 10px; border-radius:999px; letter-spacing:.2px; border:1px solid transparent; }
+  .badge.running{ background:#10b981; color:#fff; } .badge.stop{ background:#ef4444; color:#fff; }
+  .mc-sub{ margin-top:10px; color:#6b7280; font-size:.92rem; }
+  .energy-val{ display:block; font-size:1.18rem; font-weight:800; color:#111827; margin-top:2px; }
+  .cost-val  { display:block; font-size:1.12rem; font-weight:800; color:#0f766e; margin-top:2px; }
+
+  /* Status cards */
+  .st-card{ background:#fff; border:1px solid #e5e7eb; border-radius:16px; padding:14px; box-shadow:0 6px 18px rgba(0,0,0,.04); }
+  .st-top{ display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+  .st-name{ font-weight:800; letter-spacing:.2px; }
+  .st-pill{ font-size:.72rem; padding:3px 8px; border-radius:999px; font-weight:700; color:#fff; }
+  .st-pill.running{ background:#10b981; } .st-pill.stop{ background:#ef4444; }
+  .st-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .st-cell{ border:1px dashed #e5e7eb; border-radius:12px; padding:8px 10px; background:#fafafa; }
+  .st-cell small{ display:block; color:#6b7280; font-size:.78rem; }
+  .st-cell b{ display:block; font-size:1rem; font-weight:800; color:#111827; }
+
+  /* Overall (Status) */
+  .overall-wrap{ grid-column:1 / -1; }
+  .overall{ background:#0f172a; color:#fff; border-radius:16px; padding:16px;
+    border:1px solid #0b1220; box-shadow:0 10px 24px rgba(2,6,23,.35); }
+  .overall-header{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+  .overall-actions{ display:flex; gap:8px; flex-wrap:wrap; }
+  .toggle-btn{ background:#111827; border:1px solid rgba(255,255,255,.08); color:#fff; padding:8px 12px; border-radius:999px; font-weight:700; cursor:pointer; }
+  .kpis{ display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); margin-bottom:14px; }
+  .kpi{ border-radius:12px; padding:12px 14px; }
+  .kpi h5{ margin:0 0 6px; font-size:.9rem; font-weight:700; opacity:.9 }
+  .kpi b{ font-size:1.2rem }
+  .kpi.v{background:#1d4ed8} .kpi.i{background:#047857} .kpi.w{background:#b91c1c}
+  .kpi.e{background:#d97706} .kpi.hz{background:#0e7490} .kpi.pf{background:#374151}
+
+  .overall-charts{ display:grid; gap:12px; grid-template-columns:repeat(3, minmax(0,1fr)); }
+  .card-dark{ background:#0b1220; border:1px solid rgba(255,255,255,.06); border-radius:12px; padding:10px }
+  .card-dark h6{ margin:0 4px 10px; font-size:1rem; font-weight:700; opacity:.9 }
+  .chart-box{ height:300px }
+
+  .skeleton{ height:120px; border-radius:16px; background:linear-gradient(90deg,#f3f4f6,#e5e7eb,#f3f4f6);
+    background-size:300% 100%; animation:shimmer 1s linear infinite; border:1px solid #e5e7eb; }
+  @keyframes shimmer{ 0%{background-position:0 0} 100%{background-position:-300% 0} }
+</style>
+
+<div class="page-shell">
+  <div class="filter-bar" id="filterBar">
+    <div class="tabs">
+      <button id="tabMachines" class="tab-btn active">Machines</button>
+      <button id="tabStatus"   class="tab-btn">Status</button>
+    </div>
+    <div class="group">
+      <label>Start</label><input type="date" id="dateStart">
+    </div>
+    <div class="group">
+      <label>End</label><input type="date" id="dateEnd">
+    </div>
+    <div class="group">
+      <label>Hour</label>
+      <select id="selHour">
+        <option value="">-- All Day --</option>
+        {% for h in range(24) %}<option value="{{ h }}">{{ "%02d:00" % h }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="group">
+      <button id="btnFilter" class="btn-primary">Filter</button>
+      <button id="btnReset"  class="btn-ghost">Reset to Today</button>
+    </div>
+  </div>
+
+  <!-- Overall (เฉพาะแท็บ Status) -->
+  <div id="overallSlot" class="grid" style="margin-bottom:10px; display:none;">
+    <div class="overall-wrap">
+      <div class="overall">
+        <div class="overall-header">
+          <h6 style="margin:0;font-weight:800">Overall (All Machines)</h6>
+          <div class="overall-actions">
+            <button id="btnToggleCards" class="toggle-btn">Hide per-machine cards</button>
+          </div>
+        </div>
+        <div class="kpis">
+          <div class="kpi v"><h5>Voltage (V avg)</h5><b id="kpiV">0.00</b></div>
+          <div class="kpi i"><h5>Current (A avg)</h5><b id="kpiI">0.00</b></div>
+          <div class="kpi w"><h5>Power (W avg)</h5><b id="kpiW">0.00</b></div>
+          <div class="kpi e"><h5>Energy (ΔkWh)</h5><b id="kpiE">0.000</b></div>
+          <div class="kpi hz"><h5>Frequency (Hz avg)</h5><b id="kpiHz">0.00</b></div>
+          <div class="kpi pf"><h5>PF (avg)</h5><b id="kpiPf">0.00</b></div>
+        </div>
+        <div class="overall-charts">
+          <div class="card-dark"><h6>Voltage — Line (avg)</h6><div class="chart-box"><canvas id="cvV"></canvas></div></div>
+          <div class="card-dark"><h6>Current — Bar (avg)</h6><div class="chart-box"><canvas id="cvI"></canvas></div></div>
+          <div class="card-dark"><h6>Power — Bar (avg)</h6><div class="chart-box"><canvas id="cvW"></canvas></div></div>
+          <div class="card-dark"><h6>Energy — ΔkWh</h6><div class="chart-box"><canvas id="cvE"></canvas></div></div>
+          <div class="card-dark"><h6>Frequency — Line (avg)</h6><div class="chart-box"><canvas id="cvHz"></canvas></div></div>
+          <div class="card-dark"><h6>Power Factor — Gauge (avg)</h6><div class="chart-box"><canvas id="cvPf"></canvas></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- พื้นที่การ์ด -->
+  <div id="grid" class="grid"></div>
+</div>
+
+<script>
+const MACHINES   = JSON.parse('{{ machines|tojson|safe }}');
+const gridEl     = document.getElementById('grid');
+const overallWrap= document.getElementById('overallSlot');
+const tabMachines= document.getElementById('tabMachines');
+const tabStatus  = document.getElementById('tabStatus');
+const dateStart  = document.getElementById('dateStart');
+const dateEnd    = document.getElementById('dateEnd');
+const selHour    = document.getElementById('selHour');
+const btnFilter  = document.getElementById('btnFilter');
+const btnReset   = document.getElementById('btnReset');
+const btnToggleCards = document.getElementById('btnToggleCards');
+
+const kpiV = document.getElementById('kpiV');
+const kpiI = document.getElementById('kpiI');
+const kpiW = document.getElementById('kpiW');
+const kpiE = document.getElementById('kpiE');
+const kpiHz= document.getElementById('kpiHz');
+const kpiPf= document.getElementById('kpiPf');
+
+let view = 'machines';     // 'machines' | 'status'
+let MODE = 'realtime';     // 'realtime' | 'window'
+let showPerMachine = true;
+let rtTimer = null;
+let charts = [];
+let chartReady = false;
+
+/* refresh policy */
+const REFRESH_REALTIME_MS = 5000;
+const REFRESH_WINDOW_MS   = 60 * 60 * 1000;
+
+/* helpers */
+function todayYMD(){
+  const d=new Date(), tz=d.getTimezoneOffset(); return new Date(d.getTime()-tz*60000).toISOString().slice(0,10);
+}
+function nz(x,d=0){ const n=Number(x); return (isFinite(n)? n:d); }
+function mean(arr){ return arr.length ? arr.reduce((a,c)=>a+Number(c||0),0)/arr.length : 0; }
+function sum(arr){ return arr.reduce((a,c)=>a+Number(c||0),0); }
+
+function setTabs(){
+  tabMachines.classList.toggle('active', view==='machines');
+  tabStatus.classList.toggle('active',   view==='status');
+}
+function setLoading(on){
+  btnFilter.disabled=on; btnReset.disabled=on;
+  if(on){
+    gridEl.innerHTML='';
+    MACHINES.forEach(()=>{ const sk=document.createElement('div'); sk.className='skeleton'; gridEl.appendChild(sk); });
+  }
+}
+
+/* ================= Machines tab ================= */
+function renderMachinesShell(){
+  gridEl.innerHTML=''; overallWrap.style.display='none';
+  MACHINES.forEach(m=>{
+    const card=document.createElement('div');
+    card.className='mc-card';
+    card.dataset.machineId=m;
+    card.innerHTML=`
+      <div class="mc-top">
+        <div class="mc-title">${m}</div>
+        <span class="badge stop">Stop</span>
+      </div>
+      <div class="mc-sub">Energy <span class="energy-val">0.000 kWh</span></div>
+      <div class="mc-sub">Cost   <span class="cost-val">0.00 THB</span></div>`;
+    card.onclick=()=>location.href="/machine/"+encodeURIComponent(m);
+    gridEl.appendChild(card);
+  });
+}
+function applyStatusToMachineCard(item){
+  const el = document.querySelector(`[data-machine-id="${item.machine_id}"]`);
+  if(!el) return;
+  const st = (item.status==='Running')?'Running':'Stop';
+  const pill=el.querySelector('.badge');
+  pill.textContent = st;
+  pill.classList.toggle('running', st==='Running');
+  pill.classList.toggle('stop',    st!=='Running');
+  el.querySelector('.energy-val').textContent = Number(item.energy_today||0).toFixed(3)+' kWh';
+  el.querySelector('.cost-val').textContent   = Number(item.cost||0).toFixed(2)+' THB';
+}
+async function fetchMachinesList(){
+  const p = new URLSearchParams();
+  if(MODE==='window'){
+    if(dateStart.value) p.set('start', dateStart.value);
+    if(dateEnd.value)   p.set('end',   dateEnd.value);
+    if(selHour.value!=='') p.set('hour', selHour.value);
+  }
+  const res = await fetch(`/api/machines_status?${p.toString()}`, {cache:'no-store'});
+  if(!res.ok) throw new Error('fetch machines status fail');
+  return res.json();
+}
+
+/* ================= Status tab: Overall (KPI + Charts) + Per-machine labels ================= */
+function destroyCharts(){ charts.forEach(c=>{try{c.destroy()}catch(_){}}); charts=[]; }
+
+/* >>> แก้ตรงนี้: ให้ label ของกราฟ “เหมือน dashboard” — วันเดียว/Realtime = เวลาอย่างเดียว <<< */
+async function loadOverallSeries(){
+  let s = dateStart.value, e = dateEnd.value, h = selHour.value;
+  if(MODE==='realtime'){ const y = todayYMD(); s=y; e=y; h=''; }
+
+  const isOneDay     = (s===e);
+  const minuteBucket = (isOneDay && h!=="");
+  const dayBucket    = (!isOneDay);
+
+  const bucketKey = (ts) => {
+    // ใช้ key สำหรับ group (เต็ม ๆ เพื่อไม่ชนกัน)
+    if(dayBucket)    return ts.slice(0,10);     // YYYY-MM-DD
+    if(minuteBucket) return ts.slice(0,16);     // YYYY-MM-DD HH:MM
+    return ts.slice(0,13);                      // YYYY-MM-DD HH
+  };
+  const displayLabel = (key) => {
+    // ปรับ label สำหรับแกน X ให้ “ดูเหมือน dashboard”
+    if(dayBucket)    return key;                            // YYYY-MM-DD
+    if(minuteBucket) return key.slice(11,16);              // HH:MM
+    return key.slice(11,13) + ":00";                       // HH:00
+  };
+
+  const agg = {};
+  const ensure = (k)=> (agg[k] ??= {v:[],i:[],w:[],hz:[],pf:[],e:[]});
+  const perMachineMeta = [];
+
+  for(const id of MACHINES){
+    const qs=new URLSearchParams({machine_id:id, start:s, end:e});
+    if(h!=="") qs.set("hour", h);
+    const res = await fetch(`/api/history?${qs.toString()}`, {cache:'no-store'});
+    const rows = await res.json();
+
+    const g = {};
+    for(const r of rows){
+      const k = bucketKey(r.ts);
+      (g[k] ??= []).push(r);
+    }
+    for(const [k,arr] of Object.entries(g)){
+      const v = mean(arr.map(r=>nz(r.voltage)));
+      const i = mean(arr.map(r=>nz(r.current)));
+      const w = mean(arr.map(r=>nz(r.power)));
+      const hz= mean(arr.map(r=>nz(r.frequency)));
+      const pf= mean(arr.map(r=>nz(r.pf)));
+      const eDelta = arr.length>=2 ? Math.max(0, nz(arr.at(-1).energy_kwh) - nz(arr[0].energy_kwh)) : 0;
+      const B = ensure(k);
+      B.v.push(v); B.i.push(i); B.w.push(w); B.hz.push(hz); B.pf.push(pf); B.e.push(eDelta);
+    }
+
+    let eAll=0; if(rows.length>=2) eAll=Math.max(0, nz(rows.at(-1).energy_kwh)-nz(rows[0].energy_kwh));
+    perMachineMeta.push({
+      vAvg: mean(rows.map(r=>nz(r.voltage))),
+      iAvg: mean(rows.map(r=>nz(r.current))),
+      wAvg: mean(rows.map(r=>nz(r.power))),
+      hzAvg:mean(rows.map(r=>nz(r.frequency))),
+      pfAvg:mean(rows.map(r=>nz(r.pf))),
+      eDelta:eAll
+    });
+  }
+
+  const keys = Object.keys(agg).sort();
+  return {
+    labels:        keys,                     // key ดิบ (ไม่ใช้แสดงผล)
+    labelsDisplay: keys.map(displayLabel),   // label สำหรับแสดงผล
+    vAvg:   keys.map(k=>mean(agg[k].v)),
+    iAvg:   keys.map(k=>mean(agg[k].i)),
+    wAvg:   keys.map(k=>mean(agg[k].w)),
+    eDelta: keys.map(k=>sum (agg[k].e)),
+    hzAvg:  keys.map(k=>mean(agg[k].hz)),
+    pfAvg:  keys.map(k=>mean(agg[k].pf)),
+    kpis: {
+      v: mean(perMachineMeta.map(x=>x.vAvg)),
+      i: mean(perMachineMeta.map(x=>x.iAvg)),
+      w: mean(perMachineMeta.map(x=>x.wAvg)),
+      e: perMachineMeta.reduce((a,c)=>a+nz(c.eDelta),0),
+      hz:mean(perMachineMeta.map(x=>x.hzAvg)),
+      pf: mean(perMachineMeta.map(x=>x.pfAvg)),
+    }
+  };
+}
+
+function renderOverall(series){
+  // KPIs
+  kpiV.textContent  = nz(series.kpis.v).toFixed(2);
+  kpiI.textContent  = nz(series.kpis.i).toFixed(2);
+  kpiW.textContent  = nz(series.kpis.w).toFixed(2);
+  kpiE.textContent  = nz(series.kpis.e).toFixed(3);
+  kpiHz.textContent = nz(series.kpis.hz).toFixed(2);
+  kpiPf.textContent = nz(series.kpis.pf).toFixed(2);
+
+  // Charts (หน่วย + label สำหรับ X ที่ format แล้ว)
+  destroyCharts();
+  const L = series.labelsDisplay;
+  const baseOpt=(type,unit)=>({
+    type,
+    data:{labels:L,datasets:[{data:[],tension:.25}]},
+    options:{
+      responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{maxRotation:0}},y:{beginAtZero:true, ticks:{callback:(v)=>`${v} ${unit||''}`}}}
+    }
+  });
+
+  const cV = baseOpt('line','V');   cV.data.datasets[0].data = series.vAvg;
+  const cI = baseOpt('bar','A');    cI.data.datasets[0].data = series.iAvg;
+  const cW = baseOpt('bar','W');    cW.data.datasets[0].data = series.wAvg;
+  const cE = baseOpt('bar','kWh');  cE.data.datasets[0].data = series.eDelta;
+  const cHz= baseOpt('line','Hz');  cHz.data.datasets[0].data= series.hzAvg;
+
+  charts.push(new Chart(document.getElementById('cvV'), cV));
+  charts.push(new Chart(document.getElementById('cvI'), cI));
+  charts.push(new Chart(document.getElementById('cvW'), cW));
+  charts.push(new Chart(document.getElementById('cvE'), cE));
+  charts.push(new Chart(document.getElementById('cvHz'),cHz));
+
+  const pf = Math.max(0, Math.min(1, nz(series.kpis.pf)));
+  charts.push(new Chart(document.getElementById('cvPf'), {
+    type:'doughnut',
+    data:{labels:['PF',''],datasets:[{data:[pf,1-pf]}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},cutout:'70%'}
+  }));
+}
+
+/* ---------- per-machine labels (Status) ---------- */
+async function getLatestRow(id){
+  const r = await fetch(`/api/latest?machine_id=${encodeURIComponent(id)}`, {cache:'no-store'});
+  return r.json();
+}
+
+async function fetchStatusPacks(){
+  const calls = MACHINES.map(async (id)=>{
+    if (MODE==='realtime') {
+      const d = await getLatestRow(id);
+      let energyToday = 0;
+      try {
+        const y = todayYMD();
+        const q = new URLSearchParams({machine_id:id, start:y, end:y});
+        const rowsRes = await fetch(`/api/history?${q.toString()}`, {cache:'no-store'});
+        const rows = await rowsRes.json();
+        if (rows.length >= 2) {
+          energyToday = Math.max(0, Number(rows.at(-1).energy_kwh||0) - Number(rows[0].energy_kwh||0));
+        }
+      } catch(_){}
+      return {
+        id,
+        vAvg: Number(d.voltage||0),
+        iAvg: Number(d.current||0),
+        pAvg: Number(d.power||0),
+        hzAvg:Number(d.frequency||0),
+        pfAvg:Number(d.pf||0),
+        eDelta: energyToday,
+        status: (Number(d.power||0)>0 || Number(d.current||0)>0 || Number(d.voltage||0)>0) ? 'Running' : 'Stop'
+      };
+    } else {
+      const q = new URLSearchParams({ machine_id:id, start_date: dateStart.value, end_date: dateEnd.value });
+      if (selHour.value!=='') q.set('hour', selHour.value);
+      const r = await fetch(`/api/machines_status_filter?${q.toString()}`, {cache:'no-store'});
+      const d = await r.json();
+      return {
+        id,
+        vAvg: Number(d.voltage||0),
+        iAvg: Number(d.current||0),
+        pAvg: Number(d.power||0),
+        hzAvg:Number(d.frequency||0),
+        pfAvg:Number(d.pf||0),
+        eDelta:Number(d.energy||0),
+        status: d.status || 'Stop'
+      };
+    }
+  });
+  return Promise.all(calls);
+}
+
+function renderStatusCards(packs){
+  gridEl.innerHTML = showPerMachine ? '' : '<div class="text-muted" style="grid-column:1/-1">Per-machine cards hidden</div>';
+  if(!showPerMachine) return;
+  packs.forEach(p=>{
+    const el=document.createElement('div');
+    el.className='st-card';
+    el.innerHTML=`
+      <div class="st-top">
+        <div class="st-name">${p.id}</div>
+        <span class="st-pill ${p.status==='Running'?'running':'stop'}">${p.status==='Running'?'Running':'Stop'}</span>
+      </div>
+      <div class="st-grid">
+        <div class="st-cell"><small>Voltage (${MODE==='realtime'?'V latest':'V avg'})</small><b>${p.vAvg.toFixed(2)}</b></div>
+        <div class="st-cell"><small>Current (${MODE==='realtime'?'A latest':'A avg'})</small><b>${p.iAvg.toFixed(2)}</b></div>
+        <div class="st-cell"><small>Power (${MODE==='realtime'?'W latest':'W avg'})</small><b>${p.pAvg.toFixed(2)}</b></div>
+        <div class="st-cell"><small>Energy (${MODE==='realtime'?'ΔkWh today':'ΔkWh'})</small><b>${p.eDelta.toFixed(3)}</b></div>
+        <div class="st-cell"><small>Frequency (${MODE==='realtime'?'Hz latest':'Hz avg'})</small><b>${p.hzAvg.toFixed(2)}</b></div>
+        <div class="st-cell"><small>PF (${MODE==='realtime'?'latest':'avg'})</small><b>${p.pfAvg.toFixed(2)}</b></div>
+      </div>`;
+    el.onclick=()=>location.href="/machine/"+encodeURIComponent(p.id);
+    gridEl.appendChild(el);
+  });
+}
+
+/* ================= Orchestration ================= */
+async function refreshLabelsOnly(){
+  const packs = await fetchStatusPacks();
+  renderStatusCards(packs);
+}
+
+async function refreshOnce(){
+  try{
+    if(view==='machines'){
+      if(!gridEl.querySelector('.mc-card')) renderMachinesShell();
+      const list = await fetchMachinesList();
+      list.forEach(applyStatusToMachineCard);
+      overallWrap.style.display='none';
+    }else{
+      overallWrap.style.display='';
+      if(!chartReady){
+        const series = await loadOverallSeries(); // กราฟคำนวณครั้งเดียว
+        renderOverall(series);
+        chartReady = true;
+      }
+      await refreshLabelsOnly(); // รีเฉพาะ label
+    }
+  }catch(e){ console.error(e); }
+}
+
+function startTimer(){
+  stopTimer();
+  const ms = (MODE==='realtime') ? REFRESH_REALTIME_MS : REFRESH_WINDOW_MS;
+  rtTimer = setInterval(()=>{
+    if(view==='status'){ refreshLabelsOnly().catch(console.error); }
+    else { refreshOnce().catch(console.error); }
+  }, ms);
+}
+function stopTimer(){ if(rtTimer){ clearInterval(rtTimer); rtTimer=null; } }
+
+async function applyFilter(){
+  MODE = 'window';
+  chartReady = false;
+  stopTimer(); setLoading(true);
+  try{ await refreshOnce(); } finally { setLoading(false); startTimer(); }
+}
+
+function resetToToday(){
+  MODE = 'realtime';
+  dateStart.value=''; dateEnd.value=''; selHour.value='';
+  chartReady = false;
+  stopTimer();
+  refreshOnce().finally(startTimer);
+}
+
+function setView(v){
+  view=v; setTabs();
+  MODE = 'realtime';
+  dateStart.value=''; dateEnd.value=''; selHour.value='';
+  chartReady = false;
+  stopTimer();
+  refreshOnce().finally(startTimer);
+}
+
+/* ================= boot ================= */
+(function(){
+  setView('machines');
+
+  tabMachines.addEventListener('click', ()=> setView('machines'));
+  tabStatus  .addEventListener('click', ()=> setView('status'));
+  btnFilter  .addEventListener('click', applyFilter);
+  btnReset   .addEventListener('click', resetToToday);
+
+  btnToggleCards.addEventListener('click', ()=>{
+    showPerMachine = !showPerMachine;
+    btnToggleCards.textContent = showPerMachine ? 'Hide per-machine cards' : 'Show per-machine cards';
+    if(view==='status'){ refreshLabelsOnly().catch(console.error); }
+  });
+})();
+</script>
+
+{% endblock %}

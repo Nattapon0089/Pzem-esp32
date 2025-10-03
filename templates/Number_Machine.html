@@ -1,0 +1,565 @@
+{% extends "base.html" %}
+{% block title %}Dashboard {{ machine_id }}{% endblock %}
+{% block content %}
+
+<style>
+  /* ===== Page shell: ทำให้ไม่ชิดขอบและคุมความกว้าง ===== */
+  .page-shell{
+    max-width: none;
+    margin: 0 auto;
+    padding: 8px 20px 24px;
+  }
+
+  /* ===== KPI ===== */
+  .kpi-row .card { border: none; color:#fff; box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+  .kpi-row .card .value { font-size: 1.6rem; font-weight: 800; line-height: 1; }
+  .kpi-row .card .label { opacity:.9; font-size:.9rem; }
+  .kpi-blue   { background:#1e63ff; }
+  .kpi-green  { background:#168a4a; }
+  .kpi-red    { background:#cb2444; }
+  .kpi-amber  { background:#f29f05; color:#1a1a1a; }
+  .kpi-cyan   { background:#09a9c3; }
+  .kpi-gray   { background:#5b6470; }
+
+  /* ===== Cards / Charts ===== */
+  .card-compact { padding: .9rem 1rem; border:1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 6px 18px rgba(0,0,0,.04); }
+  .card-compact h6 { margin:0 0 .5rem; font-size:.95rem; font-weight:700; color:#111827; }
+  .chart-wrap { height: 220px; }
+
+  /* ===== Raw Table ===== */
+  .table-fixed { max-height: 360px; overflow:auto; }
+  .badge-src { font-size:.75rem; }
+  .raw-filter .form-control, .raw-filter .form-select { width:auto; }
+
+  /* ===== Filter bar ===== */
+  .filter-bar{
+    position: sticky; top: 72px; z-index: 5;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 14px;
+    padding: 10px 12px;
+    display:flex; flex-wrap:wrap; gap: 10px; align-items:center;
+    margin-bottom: 14px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.04);
+  }
+  .filter-bar .group{ display:flex; gap:8px; align-items:center; }
+  .filter-bar label{ color:#374151; font-size:.92rem; }
+  .filter-bar input[type="date"], .filter-bar select{
+    appearance: auto; color:#111827; background:#fff;
+    border:1px solid #d1d5db; border-radius:10px;
+    padding:8px 10px; outline:none;
+  }
+  .filter-bar input[type="date"]:focus, .filter-bar select:focus{
+    border-color:#60a5fa; box-shadow: 0 0 0 3px rgba(96,165,250,.25);
+  }
+</style>
+
+<div class="page-shell">
+
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h3 class="mb-0">Energy Dashboard · {{ machine_id }}</h3>
+    <div class="card bg-dark text-white ms-3" style="border-radius:12px; box-shadow:0 6px 18px rgba(0,0,0,.06);">
+      <div class="card-body py-2 px-3">
+        <div style="font-size:.9rem;">Cost (บาท) · หน่วยค่าไฟ 4 บาท/kWh</div>
+        <div id="kpiCost" style="font-size:1.4rem;font-weight:800;">0.00 บาท</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ฟิลเตอร์ -->
+  <div class="filter-bar">
+    <div class="group">
+      <label>Start Date</label>
+      <input id="fStart" type="date">
+    </div>
+    <div class="group">
+      <label>End Date</label>
+      <input id="fEnd" type="date">
+    </div>
+    <div class="group">
+      <label>Hour</label>
+      <select id="fHour">
+        <option value="">-- All Day --</option>
+        {% for h in range(0,24) %}
+          <option value="{{h}}">{{ "%02d:00" % h }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="group">
+      <button id="btnApply" class="btn btn-primary">Apply Filter</button>
+      <button id="btnReset" class="btn btn-outline-secondary">Reset to Today</button>
+      <span id="fHint" class="text-muted ms-2" style="font-size:.9rem;"></span>
+    </div>
+  </div>
+
+  <!-- KPI -->
+  <div class="row g-3 kpi-row mb-2">
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card kpi-blue h-100"><div class="card-body py-3">
+        <div class="label" id="lblV">Voltage (V latest)</div><div id="kpiV" class="value">0</div>
+      </div></div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card kpi-green h-100"><div class="card-body py-3">
+        <div class="label" id="lblI">Current (A latest)</div><div id="kpiI" class="value">0</div>
+      </div></div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card kpi-red h-100"><div class="card-body py-3">
+        <div class="label" id="lblP">Power (W latest)</div><div id="kpiP" class="value">0</div>
+      </div></div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card kpi-amber h-100"><div class="card-body py-3">
+        <div class="label" id="lblE">Energy (kWh · Δ today)</div><div id="kpiE" class="value">0</div>
+      </div></div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card kpi-cyan h-100"><div class="card-body py-3">
+        <div class="label" id="lblHz">Frequency (Hz latest)</div><div id="kpiHz" class="value">0</div>
+      </div></div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card kpi-gray h-100"><div class="card-body py-3">
+        <div class="label" id="lblPF">PF (latest)</div><div id="kpiPF" class="value">0</div>
+      </div></div>
+    </div>
+  </div>
+
+  <p class="mb-2">
+    <span class="badge bg-secondary badge-src" id="srcBadge">
+      Today summary · Asia/Bangkok · เครื่อง: {{ machine_id }}
+    </span>
+  </p>
+
+  <!-- Charts -->
+  <div class="row g-3">
+    <div class="col-lg-4"><div class="card-compact h-100">
+      <h6>Voltage (V avg) — Line</h6><div class="chart-wrap"><canvas id="chartV"></canvas></div></div>
+    </div>
+    <div class="col-lg-4"><div class="card-compact h-100">
+      <h6>Current (A avg) — Bar</h6><div class="chart-wrap"><canvas id="chartI"></canvas></div></div>
+    </div>
+    <div class="col-lg-4"><div class="card-compact h-100">
+      <h6>Power (W avg) — Bar</h6><div class="chart-wrap"><canvas id="chartP"></canvas></div></div>
+    </div>
+    <div class="col-lg-4"><div class="card-compact h-100">
+      <h6>Energy (Δ kWh) — Bar</h6><div class="chart-wrap"><canvas id="chartE"></canvas></div></div>
+    </div>
+    <div class="col-lg-4"><div class="card-compact h-100">
+      <h6>Frequency (Hz avg) — Line</h6><div class="chart-wrap"><canvas id="chartHz"></canvas></div></div>
+    </div>
+    <div class="col-lg-4"><div class="card-compact h-100">
+      <h6>Power Factor (avg) — Gauge</h6><div class="chart-wrap"><canvas id="chartPF"></canvas></div></div>
+    </div>
+  </div>
+
+  <!-- Raw Data -->
+  <div class="card mt-3" id="raw" style="border:1px solid #e5e7eb; border-radius:14px; box-shadow:0 6px 18px rgba(0,0,0,.04);">
+    <div class="card-body">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h6 class="mb-2 mb-lg-0">Raw Data · {{ machine_id }}</h6>
+        <div class="d-flex align-items-center gap-2 raw-filter">
+          <input id="rdStart" type="date" class="form-control form-control-sm">
+          <input id="rdEnd"   type="date" class="form-control form-control-sm">
+          <select id="rdHour" class="form-select form-select-sm" disabled>
+            <option value="">-- Hour disabled (fixed rule) --</option>
+          </select>
+          <button id="rdFilter"  class="btn btn-sm btn-primary">Filter</button>
+          <button id="rdRefresh" class="btn btn-sm btn-outline-secondary">Refresh</button>
+        </div>
+      </div>
+      <div class="table-responsive table-fixed mt-2">
+        <table class="table table-sm align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Time (TH)</th><th>V (avg)</th><th>A (avg)</th><th>W (avg)</th><th>kWh (Δ)</th><th>Hz (avg)</th><th>PF (avg)</th>
+            </tr>
+          </thead>
+          <tbody id="rawBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /page-shell -->
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
+<script src="https://cdn.jsdelivr.net/npm/moment@2.30.1/min/moment.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/moment-timezone@0.5.45/builds/moment-timezone-with-data.min.js"></script>
+
+<script>
+const MACHINE_ID = "{{ machine_id }}";
+const COST_RATE = 4;
+const TH_TZ = "Asia/Bangkok";
+let isFiltered = false;
+let rtTimer = null;
+
+/* ---- DOM refs (เลิกพึ่งพา global id) ---- */
+const kpiV  = document.getElementById('kpiV');
+const kpiI  = document.getElementById('kpiI');
+const kpiP  = document.getElementById('kpiP');
+const kpiE  = document.getElementById('kpiE');
+const kpiHz = document.getElementById('kpiHz');
+const kpiPF = document.getElementById('kpiPF');
+const kpiCost = document.getElementById('kpiCost');
+
+const lblV = document.getElementById('lblV');
+const lblI = document.getElementById('lblI');
+const lblP = document.getElementById('lblP');
+const lblE = document.getElementById('lblE');
+const lblHz= document.getElementById('lblHz');
+const lblPF= document.getElementById('lblPF');
+
+const fStart = document.getElementById('fStart');
+const fEnd   = document.getElementById('fEnd');
+const fHour  = document.getElementById('fHour');
+const btnApply = document.getElementById('btnApply');
+const btnReset = document.getElementById('btnReset');
+const fHint  = document.getElementById('fHint');
+const srcBadge = document.getElementById('srcBadge');
+
+const rdStart = document.getElementById('rdStart');
+const rdEnd   = document.getElementById('rdEnd');
+const rdFilter= document.getElementById('rdFilter');
+const rdRefresh=document.getElementById('rdRefresh');
+
+function todayYMD(){ return moment.tz(TH_TZ).format("YYYY-MM-DD"); }
+function nz(x, d=0){ const n = Number(x); return (isFinite(n)? n : d); }
+
+function setKPI(v,i,p,e,hz,pf){
+  kpiV.textContent  = nz(v).toFixed(2);
+  kpiI.textContent  = nz(i).toFixed(2);
+  kpiP.textContent  = nz(p).toFixed(2);
+  kpiE.textContent  = nz(e).toFixed(3);
+  kpiHz.textContent = nz(hz).toFixed(2);
+  kpiPF.textContent = nz(pf).toFixed(2);
+  kpiCost.textContent = (nz(e) * COST_RATE).toFixed(2) + " บาท";
+}
+
+/* ===== Chart init ===== */
+let chV,chI,chP,chE,chHz,chPF;
+function initCharts(){
+  chV  = new Chart(document.getElementById('chartV'), {type:'line',
+        data:{labels:[],datasets:[{label:"V (avg)",data:[],tension:.3}]},
+        options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{autoSkip:true,maxTicksLimit:10}}}}});
+  chI  = new Chart(document.getElementById('chartI'), {type:'bar',
+        data:{labels:[],datasets:[{label:"A (avg)",data:[]}]},
+        options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{autoSkip:true,maxTicksLimit:10}}}}});
+  chP  = new Chart(document.getElementById('chartP'), {type:'bar',
+        data:{labels:[],datasets:[{label:"W (avg)",data:[]}]},
+        options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{autoSkip:true,maxTicksLimit:10}}}}});
+  chE  = new Chart(document.getElementById('chartE'), {type:'bar',
+        data:{labels:[],datasets:[{label:"ΔkWh",data:[]}]},
+        options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{autoSkip:true,maxTicksLimit:10}}}}});
+  chHz = new Chart(document.getElementById('chartHz'),{type:'line',
+        data:{labels:[],datasets:[{label:"Hz (avg)",data:[],tension:.3}]},
+        options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{autoSkip:true,maxTicksLimit:10}}}}});
+  chPF = new Chart(document.getElementById('chartPF'),{type:'doughnut',
+        data:{labels:['PF(avg)',''],datasets:[{data:[0,1],cutout:"70%"}]},
+        options:{plugins:{legend:{display:false}},responsive:true,maintainAspectRatio:false}});
+}
+
+/* ===== helpers: average/Δ รองรับ datapoint เดียว ===== */
+function meanOrSingle(arr){
+  if(!arr.length) return 0;
+  if(arr.length === 1) return arr[0];
+  return arr.reduce((a,c)=>a+Number(c||0),0)/arr.length;
+}
+function deltaEnergy(arr){
+  if(!arr.length) return 0;
+  if(arr.length === 1) return 0;
+  return Math.max(...arr)-Math.min(...arr);
+}
+
+/* ===== รวมข้อมูลเพื่อกราฟ (avg + Δ) ===== */
+function buildAggSeries(rows, start, end){
+  const out = {labels:[], vAvg:[], iAvg:[], pAvg:[], dEnergy:[], hzAvg:[], pfAvg:[]};
+  const agg = {};
+
+  if(start !== end){
+    // group by day
+    for(const r of rows){
+      const key = r.ts.slice(0,10);
+      (agg[key] ||= {v:[],i:[],p:[],e:[],hz:[],pf:[]});
+      agg[key].v.push(nz(r.voltage));
+      agg[key].i.push(nz(r.current));
+      agg[key].p.push(nz(r.power));
+      agg[key].e.push(nz(r.energy_kwh));
+      agg[key].hz.push(nz(r.frequency));
+      agg[key].pf.push(nz(r.pf));
+    }
+    for(const key of Object.keys(agg).sort()){
+      const a = agg[key];
+      out.labels.push(key);
+      out.vAvg.push(meanOrSingle(a.v));
+      out.iAvg.push(meanOrSingle(a.i));
+      out.pAvg.push(meanOrSingle(a.p));
+      out.dEnergy.push(deltaEnergy(a.e));
+      out.hzAvg.push(meanOrSingle(a.hz));
+      out.pfAvg.push(meanOrSingle(a.pf));
+    }
+  }else{
+    // group by hour
+    for(const r of rows){
+      const key = r.ts.slice(11,13);
+      (agg[key] ||= {v:[],i:[],p:[],e:[],hz:[],pf:[]});
+      agg[key].v.push(nz(r.voltage));
+      agg[key].i.push(nz(r.current));
+      agg[key].p.push(nz(r.power));
+      agg[key].e.push(nz(r.energy_kwh));
+      agg[key].hz.push(nz(r.frequency));
+      agg[key].pf.push(nz(r.pf));
+    }
+    for(const key of Object.keys(agg).sort()){
+      const a = agg[key];
+      out.labels.push(key + ":00");
+      out.vAvg.push(meanOrSingle(a.v));
+      out.iAvg.push(meanOrSingle(a.i));
+      out.pAvg.push(meanOrSingle(a.p));
+      out.dEnergy.push(deltaEnergy(a.e));
+      out.hzAvg.push(meanOrSingle(a.hz));
+      out.pfAvg.push(meanOrSingle(a.pf));
+    }
+  }
+  return out;
+}
+
+/* ===== ฟังก์ชันทำ Raw Data: วันเดียว → 24 ชม., หลายวัน → วันละแถว ===== */
+function enumerateDays(start, end){
+  const days = [];
+  let cur = moment.tz(start, "YYYY-MM-DD", TH_TZ);
+  const until = moment.tz(end, "YYYY-MM-DD", TH_TZ);
+  while(cur.isSameOrBefore(until, "day")){
+    days.push(cur.format("YYYY-MM-DD"));
+    cur = cur.add(1, "day");
+  }
+  return days;
+}
+
+function aggregateForRaw(rows, start, end){
+  const isOneDay = (start === end);
+  const buckets = {};
+
+  if(isOneDay){
+    for(let h=0; h<24; h++){
+      const k = String(h).padStart(2,"0");
+      buckets[k] = {v:[],i:[],p:[],e:[],hz:[],pf:[]};
+    }
+    for(const r of rows){
+      const k = r.ts.slice(11,13);
+      buckets[k].v.push(nz(r.voltage));
+      buckets[k].i.push(nz(r.current));
+      buckets[k].p.push(nz(r.power));
+      buckets[k].e.push(nz(r.energy_kwh));
+      buckets[k].hz.push(nz(r.frequency));
+      buckets[k].pf.push(nz(r.pf));
+    }
+    const out = [];
+    for(let h=0; h<24; h++){
+      const k = String(h).padStart(2,"0");
+      const b = buckets[k];
+      out.push({
+        label: `${k}:00`,
+        v:  meanOrSingle(b.v),
+        i:  meanOrSingle(b.i),
+        p:  meanOrSingle(b.p),
+        e:  deltaEnergy(b.e),
+        hz: meanOrSingle(b.hz),
+        pf: meanOrSingle(b.pf),
+      });
+    }
+    return out;
+  }else{
+    for(const d of enumerateDays(start, end)){
+      buckets[d] = {v:[],i:[],p:[],e:[],hz:[],pf:[]};
+    }
+    for(const r of rows){
+      const k = r.ts.slice(0,10);
+      if(!buckets[k]) buckets[k] = {v:[],i:[],p:[],e:[],hz:[],pf:[]};
+      buckets[k].v.push(nz(r.voltage));
+      buckets[k].i.push(nz(r.current));
+      buckets[k].p.push(nz(r.power));
+      buckets[k].e.push(nz(r.energy_kwh));
+      buckets[k].hz.push(nz(r.frequency));
+      buckets[k].pf.push(nz(r.pf));
+    }
+    const out = [];
+    for(const d of enumerateDays(start, end)){
+      const b = buckets[d];
+      out.push({
+        label: d,
+        v:  meanOrSingle(b.v),
+        i:  meanOrSingle(b.i),
+        p:  meanOrSingle(b.p),
+        e:  deltaEnergy(b.e),
+        hz: meanOrSingle(b.hz),
+        pf: meanOrSingle(b.pf),
+      });
+    }
+    return out;
+  }
+}
+
+/* ===== ดึงข้อมูล + อัปเดตกราฟ + Raw ===== */
+async function loadChartAndRaw(start, end, hour=""){
+  const params = new URLSearchParams({ machine_id: MACHINE_ID, start, end });
+  if(hour !== "") params.set("hour", hour);
+  const res = await fetch(`/api/history?${params.toString()}`);
+  const rows = await res.json();
+
+  // Charts
+  if(rows.length){
+    const s = buildAggSeries(rows, start, end);
+    chV.data.labels = s.labels; chV.data.datasets[0].data = s.vAvg; chV.update();
+    chI.data.labels = s.labels; chI.data.datasets[0].data = s.iAvg; chI.update();
+    chP.data.labels = s.labels; chP.data.datasets[0].data = s.pAvg; chP.update();
+    chE.data.labels = s.labels; chE.data.datasets[0].data = s.dEnergy; chE.update();
+    chHz.data.labels = s.labels; chHz.data.datasets[0].data = s.hzAvg; chHz.update();
+    const lastPF = s.pfAvg.length ? s.pfAvg[s.pfAvg.length-1] : 0;
+    chPF.data.datasets[0].data = [Math.max(0,Math.min(1,lastPF)), 1-Math.max(0,Math.min(1,lastPF))];
+    chPF.update();
+  }else{
+    [chV,chI,chP,chE,chHz].forEach(c=>{c.data.labels=[]; c.data.datasets[0].data=[]; c.update();});
+    chPF.data.datasets[0].data=[0,1]; chPF.update();
+  }
+
+  // Raw table
+  const body = document.getElementById('rawBody');
+  body.innerHTML = '';
+  const rawAgg = aggregateForRaw(rows, start, end);
+  if(!rawAgg.length){
+    body.innerHTML = `<tr><td colspan="7" class="text-center text-muted">ไม่มีข้อมูล</td></tr>`;
+  }else{
+    for(const r of rawAgg){
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${r.label}</td>
+        <td>${nz(r.v).toFixed(2)}</td>
+        <td>${nz(r.i).toFixed(2)}</td>
+        <td>${nz(r.p).toFixed(2)}</td>
+        <td>${nz(r.e).toFixed(3)}</td>
+        <td>${nz(r.hz).toFixed(2)}</td>
+        <td>${nz(r.pf).toFixed(2)}</td>`;
+      body.appendChild(tr);
+    }
+  }
+}
+
+/* ===== KPI (Realtime vs Filtered) ===== */
+function setModeRealtimeLabels(){
+  lblV.textContent = 'Voltage (V latest)';
+  lblI.textContent = 'Current (A latest)';
+  lblP.textContent = 'Power (W latest)';
+  lblE.textContent = 'Energy (kWh · Δ today)';
+  lblHz.textContent= 'Frequency (Hz latest)';
+  lblPF.textContent= 'PF (latest)';
+}
+function setModeWindowLabels(){
+  lblV.textContent = 'Voltage (V avg)';
+  lblI.textContent = 'Current (A avg)';
+  lblP.textContent = 'Power (W avg)';
+  lblE.textContent = 'Energy (kWh · Δ)';
+  lblHz.textContent= 'Frequency (Hz avg)';
+  lblPF.textContent= 'PF (avg)';
+}
+
+async function refreshRealtimeKPI(){
+  // 1) ค่าล่าสุดจริง
+  const latest = await fetch(`/api/latest?machine_id=${encodeURIComponent(MACHINE_ID)}`, {cache:'no-store'}).then(r=>r.json());
+  // 2) Energy วันนี้ = ล่าสุด - ค่าแรกของวันนี้
+  const t = todayYMD();
+  const rows = await fetch(`/api/history?machine_id=${encodeURIComponent(MACHINE_ID)}&start=${t}&end=${t}`, {cache:'no-store'}).then(r=>r.json());
+  let eToday = 0; if(rows.length>=2){ eToday = Math.max(0, nz(rows.at(-1).energy_kwh) - nz(rows[0].energy_kwh)); }
+  setKPI(latest.voltage, latest.current, latest.power, eToday, latest.frequency, latest.pf);
+}
+
+async function refreshWindowKPI(start, end, hour){
+  const params = new URLSearchParams({ machine_id: MACHINE_ID, start, end });
+  if(hour !== "") params.set("hour", hour);
+  const rows = await fetch(`/api/history?${params.toString()}`, {cache:'no-store'}).then(r=>r.json());
+
+  let usage = 0, avgV=0,avgI=0,avgP=0,avgHz=0,avgPF=0, n=rows.length;
+  if(n){
+    const first = nz(rows[0].energy_kwh);
+    const last  = nz(rows[n-1].energy_kwh);
+    usage = Math.max(0, last - first);
+    for(const x of rows){
+      avgV += nz(x.voltage); avgI += nz(x.current); avgP += nz(x.power);
+      avgHz += nz(x.frequency); avgPF += nz(x.pf);
+    }
+    avgV/=n; avgI/=n; avgP/=n; avgHz/=n; avgPF/=n;
+  }
+  setKPI(avgV,avgI,avgP,usage,avgHz,avgPF);
+}
+
+/* ===== Apply filter ===== */
+async function applyFilter(){
+  const start = fStart.value;
+  const end   = fEnd.value;
+  const hour  = fHour.value;
+
+  if(!start || !end){
+    await switchToTodaySummary();
+    return;
+  }
+
+  // โหมด Window (Filtered)
+  clearInterval(rtTimer); rtTimer=null;
+  setModeWindowLabels();
+  await refreshWindowKPI(start, end, hour);
+  await loadChartAndRaw(start, end, hour);
+
+  isFiltered = true;
+  fHint.textContent = `Filtered ${start} → ${end}${hour!=="" ? " · "+String(hour).padStart(2,"0")+":00" : ""}`;
+  srcBadge.textContent = `Filtered ${start} → ${end} · ${MACHINE_ID}`;
+}
+
+/* ===== Today summary (Realtime mode: KPI = latest, กราฟ = วันนี้) ===== */
+async function refreshTodaySummary(){
+  // KPI (latest + Δ today)
+  await refreshRealtimeKPI();
+
+  // กราฟ/Raw = วันนี้
+  const t = todayYMD();
+  await loadChartAndRaw(t, t);
+
+  isFiltered = false;
+  fHint.textContent = "Realtime (today) · auto refresh";
+  srcBadge.textContent = "Today summary · " + MACHINE_ID;
+}
+
+async function switchToTodaySummary(){
+  fStart.value = ""; fEnd.value = ""; fHour.value = "";
+  setModeRealtimeLabels();
+  await refreshTodaySummary();
+
+  // ตั้งให้รี KPI อัตโนมัติทุก 5 วิ (เฉพาะโหมด realtime)
+  clearInterval(rtTimer);
+  rtTimer = setInterval(()=>{ if(!isFiltered) refreshRealtimeKPI(); }, 5000);
+}
+
+/* ===== Raw mini-filter ===== */
+rdFilter.addEventListener("click", async ()=>{
+  const s = rdStart.value || todayYMD();
+  const e = rdEnd.value   || s;
+  await loadChartAndRaw(s, e);
+});
+rdRefresh.addEventListener("click", switchToTodaySummary);
+
+/* ===== boot ===== */
+(function boot(){
+  initCharts();
+  fStart.value = ""; fEnd.value = ""; fHour.value = "";
+  const t = todayYMD(); rdStart.value = t; rdEnd.value = t;
+
+  // ปุ่มฟิลเตอร์หลัก
+  btnApply.addEventListener('click', applyFilter);
+  btnReset.addEventListener('click', switchToTodaySummary);
+
+  // เริ่มโหมด Realtime
+  switchToTodaySummary();
+})();
+</script>
+
+{% endblock %}
